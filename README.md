@@ -50,6 +50,7 @@ Or [download the DMG](https://github.com/yagizdo/StandLock/releases/latest) and 
 
 - Several schedules, each with its own days, hours and level
 - Templates for 20-20-20, Pomodoro and 52/17
+- In **General → Schedule Files**, choose any combination of schedules to export, or import a file to add schedules and update matching ones with a preview before applying
 - Alternating intervals, like 58 minutes sitting and 28 standing
 - Every break of the day listed before you save
 - Breaks wait for meetings, screen recordings, screen sharing and calendar events

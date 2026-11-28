@@ -57,6 +57,7 @@ extension SettingsPage {
             [
                 "General", "Startup", "Launch at Startup", "Language and appearance", "Language", "Appearance",
                 "Settings File", "Export Settings", "Import Settings",
+                "Schedule Files", "Export Schedules", "Import Schedules",
             ]
         case .menuBar:
             ["Menu Bar", "Scene", "Timer", "Show Full Work Timer", "Countdown Start", "Preview"]

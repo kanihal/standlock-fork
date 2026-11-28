@@ -645,6 +645,23 @@ final class AppCoordinator: ObservableObject {
         return .success(())
     }
 
+    /// Imports schedules in one transaction, leaving preferences and unrelated schedules intact.
+    @discardableResult
+    func importSchedules(_ imported: [Schedule]) -> Result<Void, ScheduleMutationFailure> {
+        let change: ScheduleImport
+        do {
+            change = try ScheduleImport(current: schedules, imported: imported)
+        } catch {
+            return .failure(.duplicateID)
+        }
+        if let failure = scheduleMutationFailure(incoming: change.schedules) { return .failure(failure) }
+        guard !change.isEmpty else { return .success(()) }
+        schedules = change.schedules
+        saveSchedules()
+        restartCoordinator()
+        return .success(())
+    }
+
     func lockScheduleEditing(_ id: UUID) {
         guard schedules.contains(where: { $0.id == id }) else { return }
         scheduleEditLocks.lock(id)
