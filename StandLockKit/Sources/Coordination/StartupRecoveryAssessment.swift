@@ -27,8 +27,12 @@ public enum StartupRecoveryAssessment: Equatable, Sendable {
         // Stop at the first subsequent boot, even if StandLock was not launched until much later.
         let firstBoot = relevant.first { $0.kind == .boot && $0.date > checkpoint.savedAt }?.date
             ?? current.boot.startedAt
-        let duration = firstBoot.timeIntervalSince(checkpoint.savedAt) - ActivityCheckpointCadence.interval
-        return duration > 0 ? .inferredInterruption(duration) : .preserveProgress
+        // A break on screen is checkpointed every few seconds and was rest until power-off,
+        // so the whole gap is credited like a logged shutdown.
+        let onBreak = checkpoint.enforcement.recovery?.breaks.values.contains { !$0.isPostponed } == true
+        let duration = firstBoot.timeIntervalSince(checkpoint.savedAt) - (onBreak ? 0 : ActivityCheckpointCadence.interval)
+        guard duration > 0 else { return .preserveProgress }
+        return onBreak ? .verifiedRest(duration) : .inferredInterruption(duration)
     }
 
     public func applying(to state: EnforcementState, schedules: [Schedule]) -> EnforcementState {

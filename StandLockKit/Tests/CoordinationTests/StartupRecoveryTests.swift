@@ -120,6 +120,29 @@ struct StartupRecoveryTests {
         #expect(result.postponedScheduleID == state.postponedScheduleID)
     }
 
+    /// Power held down during a long break: no shutdown record, so the gap is inferred. The break
+    /// was on screen until power-off, so the time off must finish it, not show it again.
+    @Test func poweredOffLongBreakIsNotShownAgain() {
+        let time = ManualCoordinatorClock()
+        let schedule = makeSchedule(breakInterval: 3300,
+            repetitionRule: .init(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 900))
+        let event = BreakEvent(scheduledAt: time.clock.now(), duration: 900, level: .gentle, scheduleId: schedule.id)
+        var saved = checkpoint()
+        saved.enforcement = EnforcementState(dailyBreakCounts: [schedule.id: 1], repetitionIndices: [schedule.id: 2],
+            recovery: BreakRecoveryState(breaks: [schedule.id: InterruptedBreak(event: event, remainingDuration: 840)],
+                                         ownerScheduleID: schedule.id))
+        let assessment = assess(saved, boot: 11_000)
+        #expect(assessment == .verifiedRest(1000))
+        let locker = MockLocker()
+        let coordinator = BreakCoordinator(scheduler: ScheduleEvaluator(), detector: MockDetector(), locker: locker, clock: time.clock)
+        coordinator.start(with: [schedule], preferences: AppPreferences(), restoring: saved.enforcement,
+                          startupRecovery: assessment)
+        #expect(!locker.isShowing)
+        #expect(coordinator.captureEnforcementState().repetitionIndices[schedule.id] == 0)
+        #expect(coordinator.currentStatistics.breaksCompleted == 1)
+        coordinator.stop()
+    }
+
     @Test func thresholdsArePerScheduleIncludingDisabledSchedules() {
         let a = makeSchedule(repetitionRule: .init(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 600))
         var b = makeSchedule(repetitionRule: .init(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 1800))
