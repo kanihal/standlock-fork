@@ -78,7 +78,6 @@ public struct SettingsImportSummary: Equatable, Sendable {
             field("screenSharingDetectionEnabled", .detection, \.screenSharingDetectionEnabled),
             field("screenSharingPostDeferral", .detection, \.screenSharingPostDeferral),
             field("postponeReturnDelay", .detection, \.postponeReturnDelay),
-            field("naturalBreakThresholdMinutes", .detection, \.naturalBreakThresholdMinutes),
         ]
     }
 }

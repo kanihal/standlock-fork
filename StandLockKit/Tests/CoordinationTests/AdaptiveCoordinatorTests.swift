@@ -15,11 +15,11 @@ struct AdaptiveCoordinatorTests {
         return result
     }
 
-    @Test func shortAbsencePreservesEveryRemainingDeadline() {
+    @Test func absenceShorterThanTheBreakPreservesEveryRemainingDeadline() {
         let time = ManualCoordinatorClock()
         let locker = MockLocker()
-        let a = makeSchedule(breakInterval: 2700)
-        let b = makeSchedule(breakInterval: 3600)
+        let a = makeSchedule(breakInterval: 2700, breakDuration: 300)
+        let b = makeSchedule(breakInterval: 3600, breakDuration: 300)
         let coordinator = make(time, locker, schedules: [a, b])
         time.advance(1200)
         coordinator.handleScreenLock()
@@ -32,13 +32,15 @@ struct AdaptiveCoordinatorTests {
     }
 
     @Test(arguments: [299.0, 300.0, 600.0])
-    func exactThresholdDeterminesReset(duration: TimeInterval) {
+    func theBreaksOwnLengthDeterminesReset(duration: TimeInterval) {
         let time = ManualCoordinatorClock()
-        let schedule = makeSchedule(breakInterval: 2700, progressiveEnforcement: true)
-        let disabledID = UUID()
+        let schedule = makeSchedule(breakInterval: 2700, breakDuration: 300, progressiveEnforcement: true)
+        var disabled = makeSchedule(breakDuration: 300)
+        disabled.isEnabled = false
+        let disabledID = disabled.id
         let initial = EnforcementState(escalationTiers: [schedule.id: 2, disabledID: 2],
             consecutiveDismissalCounts: [schedule.id: 2, disabledID: 2])
-        let coordinator = make(time, MockLocker(), schedules: [schedule], state: initial)
+        let coordinator = make(time, MockLocker(), schedules: [schedule, disabled], state: initial)
         time.advance(1200)
         coordinator.handleScreenLock()
         time.advance(duration)
@@ -47,6 +49,25 @@ struct AdaptiveCoordinatorTests {
         #expect(state.pendingBreakDates[schedule.id] == time.clock.now().addingTimeInterval(duration >= 300 ? 2700 : 1500))
         #expect(state.consecutiveDismissalCounts[disabledID] == (duration >= 300 ? nil : 2))
         #expect(state.dailyBreakCounts[schedule.id, default: 0] == (duration >= 300 ? 1 : 0))
+        coordinator.stop()
+    }
+
+    /// Six minutes locked during a fifteen-minute break leaves nine to go; the break is done
+    /// only once its own time has passed.
+    @Test(arguments: [360.0, 900.0])
+    func lockDuringABreakIsMeasuredAgainstItsTimeLeft(away: TimeInterval) async {
+        let time = ManualCoordinatorClock()
+        let locker = MockLocker()
+        let schedule = makeSchedule(breakInterval: 100, breakDuration: 900)
+        let coordinator = make(time, locker, schedules: [schedule])
+        time.advance(100)
+        #expect(await waitUntil { locker.isShowing })
+        coordinator.handleScreenLock()
+        time.advance(away)
+        coordinator.handleScreenUnlock()
+        #expect(locker.isShowing == (away < 900))
+        if away < 900 { #expect(locker.lastDuration == 540) }
+        #expect(coordinator.currentStatistics.breaksCompleted == (away < 900 ? 0 : 1))
         coordinator.stop()
     }
 
@@ -124,7 +145,7 @@ struct AdaptiveCoordinatorTests {
 
     @Test func suspendedRuntimeSurvivesCoordinatorRebuild() {
         let time = ManualCoordinatorClock()
-        let schedule = makeSchedule(breakInterval: 2700)
+        let schedule = makeSchedule(breakInterval: 2700, breakDuration: 300)
         let first = make(time, MockLocker(), schedules: [schedule])
         time.advance(1200)
         first.handleScreenLock()
@@ -315,7 +336,7 @@ struct AdaptiveCoordinatorTests {
     @Test func postponedBreakDoesNotAppearOutsideItsWindow() async {
         let time = ManualCoordinatorClock()
         let locker = MockLocker()
-        var schedule = makeSchedule(breakInterval: 30, breakDuration: 60)
+        var schedule = makeSchedule(breakInterval: 30, breakDuration: 120)
         schedule.windows = [TimeWindow(startHour: 10, startMinute: 0, endHour: 10, endMinute: 2)]
         let coordinator = make(time, locker, schedules: [schedule])
         time.advance(30)

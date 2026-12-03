@@ -310,7 +310,7 @@ struct BreakRecoveryTests {
 
     @Test func restoredWorkCountdownWaitsForUnlockAfterAnInsufficientAbsence() throws {
         let time = ManualCoordinatorClock()
-        let schedule = makeSchedule(breakInterval: 2700)
+        let schedule = makeSchedule(breakInterval: 2700, breakDuration: 300)
         let first = start(time, MockLocker(), schedule: schedule)
         time.advance(1200)
         let state = first.captureEnforcementState()

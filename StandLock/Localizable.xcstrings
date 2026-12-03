@@ -9904,15 +9904,6 @@
     "Complete this break to skip again." : {
       "extractionState" : "manual"
     },
-    "Time away" : {
-      "extractionState" : "manual"
-    },
-    "Time away counts as a break after" : {
-      "extractionState" : "manual"
-    },
-    "Only screen lock and system sleep count. Videos, reading, and calls remain active time." : {
-      "extractionState" : "manual"
-    },
     "Limit consecutive skips" : {
       "extractionState" : "manual"
     },

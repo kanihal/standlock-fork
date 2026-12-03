@@ -79,8 +79,7 @@ public struct SettingsExport: Codable, Sendable, Equatable {
     /// schedules can sit outside them, such as sub-minute intervals.
     private var isRunnable: Bool {
         let p = preferences
-        guard (1...30).contains(p.naturalBreakThresholdMinutes),
-              p.strictEscapeHoldDuration.isFinite,
+        guard p.strictEscapeHoldDuration.isFinite,
               (0...BreakSafety.maximumEscapeHoldDuration).contains(p.strictEscapeHoldDuration),
               p.firmSkipDelay <= BreakSafety.maximumSkipDelay,
               [p.firmSkipDelay, p.postponeReturnDelay]

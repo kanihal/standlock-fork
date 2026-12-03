@@ -94,7 +94,6 @@ struct RepetitionRestCoordinatorTests {
         var outsideHours = schedule(longDuration: 1200)
         outsideHours.windows = [TimeWindow(startHour: 20, startMinute: 0, endHour: 21, endMinute: 0)]
         let coordinator = start(time, MockLocker(), schedules: [disabled, outsideHours],
-            preferences: AppPreferences(naturalBreakThresholdMinutes: 30),
             state: EnforcementState(repetitionIndices: [disabled.id: 2, outsideHours.id: 2]))
         var completions = 0
         let listener = Task {

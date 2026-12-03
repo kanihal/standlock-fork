@@ -4,15 +4,16 @@ import Testing
 
 @Suite("Adaptive settings")
 struct AdaptiveSettingsTests {
-    @Test func legacyIdleSettingIsIgnoredAndThresholdDefaultsToFive() throws {
+    /// Time away is measured against each break's own length, so the old threshold is dropped.
+    @Test func legacyIdleAndTimeAwaySettingsAreIgnored() throws {
         let preferences = try JSONDecoder().decode(AppPreferences.self,
-            from: Data("{\"idleDetectionEnabled\":true}".utf8))
-        #expect(preferences.naturalBreakThresholdMinutes == 5)
+            from: Data("{\"idleDetectionEnabled\":true,\"naturalBreakThresholdMinutes\":7}".utf8))
         let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(preferences)) as? [String: Any])
         #expect(encoded["idleDetectionEnabled"] == nil)
+        #expect(encoded["naturalBreakThresholdMinutes"] == nil)
     }
 
-    @Test func capAndThresholdRoundTripAndAppearInImportSummary() throws {
+    @Test func capAndDetectionSettingRoundTripAndAppearInImportSummary() throws {
         var draft = ScheduleDraft(schedule: nil)
         draft.name = "Work"
         draft.progressiveEnforcement = true
@@ -21,17 +22,10 @@ struct AdaptiveSettingsTests {
         #expect(ScheduleDraft(schedule: schedule).consecutiveSkipLimit == 2)
         let original = SettingsExport(preferences: AppPreferences(), schedules: [schedule], theme: nil, language: nil, showHelp: true)
         var changed = original
-        changed.preferences.naturalBreakThresholdMinutes = 10
+        changed.preferences.calendarLookAheadMinutes = 10
         let decoded = try SettingsExport.decode(changed.encoded())
         #expect(decoded == changed)
         #expect(SettingsImportSummary(current: original, imported: decoded).changedPages == [.detection])
-    }
-
-    @Test(arguments: [0, 31]) func invalidThresholdCannotBeImported(_ minutes: Int) throws {
-        var export = SettingsExport(preferences: AppPreferences(), schedules: [], theme: nil, language: nil, showHelp: true)
-        export.preferences.naturalBreakThresholdMinutes = minutes
-        let data = try export.encoded()
-        #expect(throws: SettingsImportError.unreadable) { try SettingsExport.decode(data) }
     }
 
     @Test(arguments: [-1, 21]) func invalidCapCannotBeImported(_ cap: Int) throws {

@@ -96,15 +96,6 @@ struct DetectionSettingsView: View {
                     }
                 }
             }
-
-            SettingsSection("Time away") {
-                minutesRow(
-                    "Time away counts as a break after",
-                    description: "Only screen lock and system sleep count. Videos, reading, and calls remain active time.",
-                    value: $coordinator.preferences.naturalBreakThresholdMinutes,
-                    in: 1...30
-                )
-            }
         }
         .onChange(of: coordinator.preferences.calendarSelectionMode) { _ in
             // Pre-check every calendar when the choice flips to a specific selection, so it

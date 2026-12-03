@@ -53,7 +53,6 @@ struct SettingsExportTests {
             screenSharingDetectionEnabled: false,
             screenSharingPostDeferral: .skipBreak,
             postponeReturnDelay: 60,
-            naturalBreakThresholdMinutes: 7,
             pauseMediaDuringBreak: false,
             soundBeforeBreak: true,
             soundAfterBreak: true,

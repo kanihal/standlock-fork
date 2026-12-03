@@ -80,7 +80,7 @@ extension SettingsPage {
             [
                 "Detection", "Calls", "Camera Detection", "Microphone Detection", "Return after call",
                 "Calendar", "Calendar Integration", "Look-ahead", "Calendars",
-                "Screen Sharing", "After sharing ends", "Time away", "Time away counts as a break after",
+                "Screen Sharing", "After sharing ends",
             ]
         case .permissions:
             ["Permissions", "Accessibility", "Input Monitoring", "Calendar Access"]

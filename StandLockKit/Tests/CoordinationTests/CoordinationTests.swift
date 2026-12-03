@@ -411,7 +411,7 @@ struct BreakCoordinatorTests {
 
         let coordinator = BreakCoordinator(scheduler: scheduler, detector: detector, locker: locker)
         let schedule = makeSchedule(breakDuration: 300)
-        let prefs = AppPreferences(naturalBreakThresholdMinutes: 5)
+        let prefs = AppPreferences()
 
         var completedEvents: [CoordinatorEvent] = []
         let listener = Task {
@@ -440,7 +440,7 @@ struct BreakCoordinatorTests {
 
         let coordinator = BreakCoordinator(scheduler: scheduler, detector: detector, locker: locker)
         let schedule = makeSchedule(breakDuration: 30)
-        let prefs = AppPreferences(naturalBreakThresholdMinutes: 5)
+        let prefs = AppPreferences()
 
         var completedEvents: [CoordinatorEvent] = []
         let listener = Task {
@@ -469,7 +469,7 @@ struct BreakCoordinatorTests {
 
         let coordinator = BreakCoordinator(scheduler: scheduler, detector: detector, locker: locker)
         let schedule = makeSchedule(breakDuration: 30)
-        let prefs = AppPreferences(naturalBreakThresholdMinutes: 5)
+        let prefs = AppPreferences()
 
         var completedEvents: [CoordinatorEvent] = []
         let listener = Task {
@@ -1198,7 +1198,7 @@ struct BreakCoordinatorTests {
 
         let coordinator = BreakCoordinator(scheduler: scheduler, detector: detector, locker: locker)
         let schedule = makeSchedule(breakDuration: 10, dailyBreakCap: 1)
-        let prefs = AppPreferences(naturalBreakThresholdMinutes: 5)
+        let prefs = AppPreferences()
 
         var scheduledCount = 0
         let listener = Task {
@@ -1551,7 +1551,7 @@ struct BreakCoordinatorTests {
 
         let coordinator = BreakCoordinator(scheduler: scheduler, detector: detector, locker: locker)
         let schedule = makeSchedule(breakDuration: 300)
-        let prefs = AppPreferences(naturalBreakThresholdMinutes: 5)
+        let prefs = AppPreferences()
 
         coordinator.start(with: [schedule], preferences: prefs)
         // The armed timer captured its target at start; pushing the mock far out keeps the
@@ -2661,7 +2661,7 @@ struct BreakCoordinatorCueTests {
         #expect(!escaped.log.entries.contains("ended"))
 
         let idle = start(
-            preferences: AppPreferences(naturalBreakThresholdMinutes: 5, soundAfterBreak: true),
+            preferences: AppPreferences(soundAfterBreak: true),
             detector: clearContext(idle: 3600)
         )
         #expect(await waitUntil { idle.locker.showOverlayCalled })
