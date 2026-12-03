@@ -121,14 +121,10 @@ public final class BreakCoordinator {
     public func start(with schedules: [Schedule], preferences: AppPreferences,
                       statistics: BreakStatistics? = nil,
                       restoring state: EnforcementState = EnforcementState(),
-                      verifiedRestDuration: TimeInterval = 0,
                       initiallyAway: Set<AwaySessionTracker.Reason> = [],
                       strictScheduleIDs: Set<UUID> = [],
                       startupRecovery: StartupRecoveryAssessment = .preserveProgress) {
-        let state = startupRecovery.applying(to: state, schedules: schedules)
-        let verifiedRestDuration: TimeInterval = if case .verifiedRest(let duration) = startupRecovery {
-            duration
-        } else { verifiedRestDuration }
+        let away: TimeInterval = if case .restarted(let duration) = startupRecovery { duration } else { 0 }
         let wasWaitingForCommit = state.runtime?.persistenceIsPending == true
         beginTransition()
         defer {
@@ -191,17 +187,14 @@ public final class BreakCoordinator {
             }
         } else if let recovery = state.recovery {
             restoreRecovery(recovery)
-            if verifiedRestDuration.isFinite, verifiedRestDuration > 0 {
-                applyRecoveredRest(verifiedRestDuration, ownerID: recovery.ownerScheduleID)
-            }
+            let settled = away > 0 && settleRestart(after: away, ownerID: recovery.ownerScheduleID)
             restoreEligibleBreak(allowSuspended: true, preferredScheduleID: recovery.ownerScheduleID)
             if isSuspended {
                 awayRemainingWork = restoredPendingBreaks.mapValues { max(0, $0.timeIntervalSince(clock.now())) }
-                let qualified = verifiedRestDuration >= TimeInterval(min(30, max(1, preferences.naturalBreakThresholdMinutes)) * 60)
-                awayOwnerID = qualified ? nil : recovery.ownerScheduleID
+                awayOwnerID = settled ? nil : recovery.ownerScheduleID
             }
-        } else if verifiedRestDuration.isFinite, verifiedRestDuration > 0 {
-            applyRecoveredRest(verifiedRestDuration, ownerID: nil)
+        } else if away > 0 {
+            _ = settleRestart(after: away, ownerID: nil)
         }
         rearm()
         startCheckpointTimer()
@@ -620,6 +613,45 @@ public final class BreakCoordinator {
         }
         rearm()
         stateChanged()
+    }
+
+    /// After a restart, time away is measured against each break's own configured length: an
+    /// owed break is done once its time has passed, and with nothing owed the upcoming break
+    /// counts as taken once away covers it. Returns whether the owner's break was settled.
+    private func settleRestart(after away: TimeInterval, ownerID: UUID?) -> Bool {
+        let owedNothing = dormantBreaks.isEmpty && postponedSchedule == nil
+        var settled = false
+        func finish(_ event: BreakEvent, _ schedule: Schedule, rest: TimeInterval) {
+            restoredPendingBreaks.removeValue(forKey: schedule.id)
+            finishBreak(event: event, schedule: schedule, playSound: false, restDuration: rest)
+            settled = settled || schedule.id == ownerID
+        }
+        for (id, item) in dormantBreaks where !item.isPostponed {
+            guard let schedule = activeSchedules.first(where: { $0.id == id }) else { continue }
+            if item.remainingDuration <= away {
+                dormantBreaks.removeValue(forKey: id)
+                finish(item.event, schedule, rest: item.event.duration)
+            } else {
+                dormantBreaks[id]?.remainingDuration = item.remainingDuration - away
+            }
+        }
+        if let event = postponedBreak, let schedule = postponedSchedule, event.duration <= away {
+            postponedSchedule = nil
+            postponedBreak = nil
+            finish(event, schedule, rest: event.duration)
+        }
+        if owedNothing, let id = ownerID,
+           let schedule = activeSchedules.first(where: { $0.id == id && $0.isEnabled }),
+           scheduler.isWithinActiveWindow(schedule, at: clock.now()), !isCapReached(schedule),
+           away >= currentBreakDuration(for: schedule) {
+            let event = BreakEvent(scheduledAt: clock.now(), duration: currentBreakDuration(for: schedule),
+                                   level: schedule.disciplineLevel, scheduleId: id)
+            dailyBreakCounts[id, default: 0] += 1
+            cycleIndices[id, default: 0] += 1
+            finish(event, schedule, rest: away)
+        }
+        recordObservedLongRest(duration: away)
+        return settled
     }
 
     private func applyRecoveredRest(_ duration: TimeInterval, ownerID: UUID?) {

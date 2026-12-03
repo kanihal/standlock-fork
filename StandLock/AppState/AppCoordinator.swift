@@ -52,7 +52,7 @@ final class AppCoordinator: ObservableObject {
     private let breakSoundPlayer = BreakSoundPlayer()
     private let systemAwayMonitor = SystemAwayMonitor()
     private let checkpointPersistence = AppCheckpointPersistence()
-    private let shutdownHistory = ShutdownHistoryReader()
+    private let bootSession = BootSessionReader()
     private let activityCheckpointMonitor = ActivityCheckpointMonitor()
     private var startupRecovery = StartupRecoveryAssessment.preserveProgress
     private var checkpointingStarted = false
@@ -208,10 +208,8 @@ final class AppCoordinator: ObservableObject {
             carriedEnforcementDay = checkpoint.savedAt
             todayStats = checkpoint.statistics
             if let record = checkpoint.dailyRecord { breakHistory.upsert(record) }
-            let since = checkpoint.observation?.boot.startedAt ?? checkpoint.exit?.boot.startedAt
             startupRecovery = StartupRecoveryAssessment.assess(checkpoint: checkpoint,
-                current: shutdownHistory.currentObservation(), now: Date(),
-                history: since.map { shutdownHistory.history(since: $0) } ?? [])
+                current: bootSession.currentObservation(), now: Date())
         }
         todayStats.resetWeeklyIfNeeded(currentDate: Date())
         if todayStats.resetDailyIfNeeded(currentDate: Date()) { saveStatistics() }
@@ -475,7 +473,7 @@ final class AppCoordinator: ObservableObject {
     private func persistCoordinatorState(_ state: EnforcementState, statistics: BreakStatistics) -> Bool {
         carriedEnforcementState = state
         carriedEnforcementDay = Date()
-        let observation = shutdownHistory.currentObservation()
+        let observation = bootSession.currentObservation()
         let exit = terminationReason.flatMap { reason in
             observation.map { SystemExitRecord(reason: reason, requestedAt: carriedEnforcementDay, boot: $0.boot) }
         }

@@ -13,7 +13,7 @@ struct BreakRecoveryTests {
         let coordinator = BreakCoordinator(scheduler: ScheduleEvaluator(), detector: MockDetector(),
                                            locker: locker, clock: time.clock)
         coordinator.start(with: [schedule], preferences: AppPreferences(), restoring: state,
-                          verifiedRestDuration: rest, initiallyAway: initiallyAway)
+                          initiallyAway: initiallyAway, startupRecovery: rest > 0 ? .restarted(rest) : .preserveProgress)
         return coordinator
     }
 
@@ -280,7 +280,7 @@ struct BreakRecoveryTests {
             consecutiveDismissalCounts: [a.id: 2, b.id: 2], recovery: BreakRecoveryState(ownerScheduleID: a.id))
         let coordinator = BreakCoordinator(scheduler: ScheduleEvaluator(), detector: MockDetector(),
                                            locker: MockLocker(), clock: time.clock)
-        coordinator.start(with: [a, b], preferences: AppPreferences(), restoring: state, verifiedRestDuration: 600)
+        coordinator.start(with: [a, b], preferences: AppPreferences(), restoring: state, startupRecovery: .restarted(600))
         let snapshot = coordinator.captureEnforcementState()
         #expect(snapshot.repetitionIndices[a.id] == 3)
         #expect(snapshot.repetitionIndices[b.id] == 0)
@@ -324,8 +324,10 @@ struct BreakRecoveryTests {
         restored.stop()
     }
 
-    @Test(arguments: [299.0, 300.0])
-    func configuredThresholdCanSatisfyAnUnfinishedLongerBreak(rest: TimeInterval) {
+    /// A restart measures time away against the break's own time left, not the natural-break
+    /// threshold: five minutes away does not end a fifteen-minute break.
+    @Test(arguments: [299.0, 300.0, 780.0])
+    func restartTimeAwayIsMeasuredAgainstTheBreaksTimeLeft(rest: TimeInterval) {
         let time = ManualCoordinatorClock()
         let schedule = makeSchedule(breakInterval: 100, breakDuration: 900)
         let event = BreakEvent(scheduledAt: time.clock.now(), duration: 900, level: .gentle, scheduleId: schedule.id)
@@ -333,9 +335,9 @@ struct BreakRecoveryTests {
             schedule.id: InterruptedBreak(event: event, remainingDuration: 780)], ownerScheduleID: schedule.id))
         let locker = MockLocker()
         let coordinator = start(time, locker, schedule: schedule, state: state, rest: rest)
-        #expect(coordinator.currentStatistics.breaksCompleted == (rest == 300 ? 1 : 0))
-        #expect(locker.isShowing == (rest == 299))
-        if rest == 299 { #expect(locker.lastDuration == 481) }
+        #expect(coordinator.currentStatistics.breaksCompleted == (rest == 780 ? 1 : 0))
+        #expect(locker.isShowing == (rest < 780))
+        if rest < 780 { #expect(locker.lastDuration == 780 - rest) }
         coordinator.stop()
     }
 
@@ -537,7 +539,7 @@ struct BreakRecoveryTests {
         let locker = MockLocker()
         let coordinator = BreakCoordinator(scheduler: ScheduleEvaluator(), detector: MockDetector(),
                                            locker: locker, clock: time.clock)
-        coordinator.start(with: [a, b], preferences: AppPreferences(), restoring: state, verifiedRestDuration: 30)
+        coordinator.start(with: [a, b], preferences: AppPreferences(), restoring: state, startupRecovery: .restarted(30))
         #expect(coordinator.currentStatistics.breaksCompleted == 1)
         #expect(locker.lastBreakID == next.id)
         #expect(locker.lastDuration == 150)

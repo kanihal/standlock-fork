@@ -1,165 +1,148 @@
 import Foundation
 import Testing
 @testable import Coordination
-import Detection
 import Scheduling
 import StandLockCore
 
-@Suite("Boot-aware startup recovery")
+@Suite("Restart recovery")
 @MainActor
 struct StartupRecoveryTests {
     private let origin = Date(timeIntervalSince1970: 1_800_000_000)
+    private let rule = RepetitionRule(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 900)
     private func date(_ seconds: Double) -> Date { origin.addingTimeInterval(seconds) }
     private func observation(_ id: String, boot: Double, elapsed: Double) -> BootObservation {
         BootObservation(boot: SystemBoot(id: id, startedAt: date(boot)), continuousTime: elapsed)
     }
-    private func checkpoint() -> CoordinatorCheckpoint {
-        CoordinatorCheckpoint(enforcement: EnforcementState(), statistics: BreakStatistics(),
+    /// Saved at 10_000 in boot "old".
+    private func checkpoint(_ enforcement: EnforcementState = EnforcementState()) -> CoordinatorCheckpoint {
+        CoordinatorCheckpoint(enforcement: enforcement, statistics: BreakStatistics(),
             savedAt: date(10_000), observation: observation("old", boot: 0, elapsed: 10_000))
     }
-    private func assess(_ checkpoint: CoordinatorCheckpoint, boot: Double = 17_200,
-                        now: Double? = nil, history: [SystemLifecycleEvent] = []) -> StartupRecoveryAssessment {
-        let now = now ?? boot + 100
-        return StartupRecoveryAssessment.assess(checkpoint: checkpoint,
-            current: observation("new", boot: boot, elapsed: now - boot), now: date(now), history: history)
+    /// The app launches in boot "new" at `now`, a minute after the Mac started.
+    private func assess(_ checkpoint: CoordinatorCheckpoint, now: Double, boot: String = "new") -> StartupRecoveryAssessment {
+        StartupRecoveryAssessment.assess(checkpoint: checkpoint,
+            current: observation(boot, boot: now - 60, elapsed: 60), now: date(now))
     }
-
-    @Test func twoHoursWithoutShutdownHistorySchedulesAShortBreak() async throws {
-        let time = ManualCoordinatorClock()
-        let schedule = makeSchedule(breakInterval: 100, intervalCycle: [.init(duration: 100), .init(duration: 200)],
-            repetitionRule: .init(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 900))
-        var saved = checkpoint()
-        saved.enforcement = EnforcementState(dailyBreakCounts: [schedule.id: 4], cycleIndices: [schedule.id: 1],
-            repetitionIndices: [schedule.id: 2], pendingBreakDates: [schedule.id: time.clock.now().addingTimeInterval(30)],
-            consecutiveDismissalCounts: [schedule.id: 2],
-            recovery: BreakRecoveryState(remainingWork: [schedule.id: 30], ownerScheduleID: schedule.id))
-        let locker = MockLocker()
-        let coordinator = BreakCoordinator(scheduler: ScheduleEvaluator(), detector: MockDetector(), locker: locker, clock: time.clock)
-        coordinator.start(with: [schedule], preferences: AppPreferences(), restoring: saved.enforcement,
-                          startupRecovery: assess(saved))
-        let state = coordinator.captureEnforcementState()
-        #expect(state.repetitionIndices[schedule.id] == 0)
-        #expect(state.cycleIndices[schedule.id] == 0)
-        #expect(state.pendingBreakDates[schedule.id] == time.clock.now().addingTimeInterval(100))
-        #expect(state.dailyBreakCounts[schedule.id] == 4)
-        #expect(state.consecutiveDismissalCounts[schedule.id] == 2)
-        #expect(coordinator.currentStatistics.breaksCompleted == 0)
-        time.advance(100)
-        #expect(await waitUntil { locker.isShowing })
-        #expect(locker.lastDuration == 300)
-        coordinator.stop()
-    }
-
-    @Test(arguments: [1199.0, 1200.0, 1201.0])
-    func fiveMinuteAllowanceIsAppliedBeforeTheLongBreakThreshold(gap: Double) {
-        let schedule = makeSchedule(repetitionRule: .init(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 900))
-        var saved = checkpoint()
-        saved.enforcement.repetitionIndices[schedule.id] = 2
-        let result = assess(saved, boot: 10_000 + gap).applying(to: saved.enforcement, schedules: [schedule])
-        #expect(result.repetitionIndices[schedule.id] == (gap >= 1200 ? 0 : 2))
-    }
-
-    @Test func quickRestartAndDelayedAppLaunchDoNotCreateRest() {
-        #expect(assess(checkpoint(), boot: 10_030, now: 30_000) == .preserveProgress)
-    }
-
-    @Test func earliestBootBoundsTheGapAcrossMultipleReboots() {
-        let history: [SystemLifecycleEvent] = [.init(kind: .boot, date: date(0)),
-            .init(kind: .boot, date: date(10_030)), .init(kind: .boot, date: date(17_200))]
-        #expect(assess(checkpoint(), history: history) == .preserveProgress)
-    }
-
-    @Test func sameBootRelaunchPreservesProgressEvenAfterHours() {
-        #expect(StartupRecoveryAssessment.assess(checkpoint: checkpoint(),
-            current: observation("old", boot: 0, elapsed: 20_000), now: date(20_000), history: []) == .preserveProgress)
-    }
-
-    @Test func missingObservationAndInvalidTimesPreserveProgress() {
-        var saved = checkpoint()
-        saved.observation = nil
-        #expect(assess(saved) == .preserveProgress)
-        saved = checkpoint()
-        saved.observation?.continuousTime = .infinity
-        #expect(assess(saved) == .preserveProgress)
-        saved = checkpoint()
-        saved.savedAt = date(20_000)
-        #expect(assess(saved) == .preserveProgress)
-        #expect(StartupRecoveryAssessment.assess(checkpoint: checkpoint(), current: nil,
-            now: date(20_000), history: []) == .preserveProgress)
-    }
-
-    @Test func clockChangesAndInconsistentMonotonicTimePreventInference() {
-        #expect(assess(checkpoint(), history: [.init(kind: .clockChange, date: date(10_001))]) == .preserveProgress)
-        var saved = checkpoint()
-        saved.observation?.continuousTime = 100
-        #expect(assess(saved) == .preserveProgress)
-    }
-
-    @Test func verifiedHistoryTakesPriorityAndSupportsLegacyCheckpoints() {
-        var saved = checkpoint()
-        saved.observation = nil
-        saved.exit = SystemExitRecord(reason: .shutdown, requestedAt: date(10_000),
-                                     boot: SystemBoot(id: "old", startedAt: date(0)))
-        let history: [SystemLifecycleEvent] = [.init(kind: .boot, date: date(0)),
-            .init(kind: .shutdown, date: date(10_030)), .init(kind: .boot, date: date(17_200))]
-        #expect(assess(saved, history: history) == .verifiedRest(7170))
-    }
-
-    @Test(arguments: [false, true])
-    func inferenceKeepsOwedBreakIdentityAndRemainingDuration(postponed: Bool) {
-        let time = ManualCoordinatorClock()
-        let schedule = makeSchedule(repetitionRule: .init(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 900))
-        let event = BreakEvent(scheduledAt: time.clock.now(), duration: 900, level: .gentle, scheduleId: schedule.id)
-        let state = EnforcementState(repetitionIndices: [schedule.id: 2],
-            postponedScheduleID: postponed ? schedule.id : nil,
+    private func onScreen(_ schedule: Schedule, duration: TimeInterval = 900, left: TimeInterval,
+                          postponed: Bool = false) -> EnforcementState {
+        let event = BreakEvent(scheduledAt: Date(), duration: duration, level: .gentle, scheduleId: schedule.id)
+        return EnforcementState(repetitionIndices: [schedule.id: 2], postponedScheduleID: postponed ? schedule.id : nil,
             recovery: BreakRecoveryState(breaks: [schedule.id: InterruptedBreak(event: event,
-                remainingDuration: 600, isPostponed: postponed)], ownerScheduleID: schedule.id))
-        let result = assess(checkpoint()).applying(to: state, schedules: [schedule])
-        #expect(result.recovery?.breaks[schedule.id]?.event.id == event.id)
-        #expect(result.recovery?.breaks[schedule.id]?.remainingDuration == 600)
-        #expect(result.postponedScheduleID == state.postponedScheduleID)
+                remainingDuration: left, isPostponed: postponed)], ownerScheduleID: schedule.id))
     }
-
-    /// Power held down during a long break: no shutdown record, so the gap is inferred. The break
-    /// was on screen until power-off, so the time off must finish it, not show it again.
-    @Test func poweredOffLongBreakIsNotShownAgain() {
-        let time = ManualCoordinatorClock()
-        let schedule = makeSchedule(breakInterval: 3300,
-            repetitionRule: .init(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 900))
-        let event = BreakEvent(scheduledAt: time.clock.now(), duration: 900, level: .gentle, scheduleId: schedule.id)
-        var saved = checkpoint()
-        saved.enforcement = EnforcementState(dailyBreakCounts: [schedule.id: 1], repetitionIndices: [schedule.id: 2],
-            recovery: BreakRecoveryState(breaks: [schedule.id: InterruptedBreak(event: event, remainingDuration: 840)],
-                                         ownerScheduleID: schedule.id))
-        let assessment = assess(saved, boot: 11_000)
-        #expect(assessment == .verifiedRest(1000))
+    private func restart(_ schedules: [Schedule], _ state: EnforcementState, away: TimeInterval,
+                         time: ManualCoordinatorClock = ManualCoordinatorClock()) -> (BreakCoordinator, MockLocker) {
         let locker = MockLocker()
         let coordinator = BreakCoordinator(scheduler: ScheduleEvaluator(), detector: MockDetector(), locker: locker, clock: time.clock)
-        coordinator.start(with: [schedule], preferences: AppPreferences(), restoring: saved.enforcement,
-                          startupRecovery: assessment)
+        coordinator.start(with: schedules, preferences: AppPreferences(), restoring: state, startupRecovery: .restarted(away))
+        return (coordinator, locker)
+    }
+
+    // MARK: Time away
+
+    @Test func breakOnScreenCountsTheWholeGapAndWorkAllowsOneHeartbeat() {
+        let schedule = makeSchedule()
+        #expect(assess(checkpoint(onScreen(schedule, left: 600)), now: 11_000) == .restarted(1000))
+        #expect(assess(checkpoint(onScreen(schedule, left: 600, postponed: true)), now: 11_000) == .restarted(700))
+        #expect(assess(checkpoint(), now: 11_000) == .restarted(700))
+        #expect(assess(checkpoint(), now: 10_200) == .preserveProgress)
+    }
+
+    @Test func sameBootIsACrashOrQuitNotTimeAway() {
+        #expect(assess(checkpoint(), now: 30_000, boot: "old") == .preserveProgress)
+    }
+
+    @Test(arguments: [SystemTerminationReason.shutdown, .restart, .logout, .ordinaryQuit, .systemQuitAll, .relaunch])
+    func onlyLeavingTheMacCountsAfterAnExitRecord(reason: SystemTerminationReason) {
+        var saved = checkpoint()
+        saved.exit = SystemExitRecord(reason: reason, requestedAt: date(10_000), boot: SystemBoot(id: "old", startedAt: date(0)))
+        let leftMac = [.shutdown, .restart, .logout].contains(reason)
+        #expect(assess(saved, now: 11_000) == (leftMac ? .restarted(700) : .preserveProgress))
+        saved.observation = nil
+        #expect(assess(saved, now: 11_000) == (leftMac ? .restarted(700) : .preserveProgress))
+    }
+
+    @Test func implausibleClockOrMissingBootPreservesProgress() {
+        var saved = checkpoint()
+        saved.savedAt = date(10_990)
+        #expect(assess(saved, now: 11_000) == .preserveProgress)
+        saved = checkpoint()
+        saved.observation = nil
+        #expect(assess(saved, now: 11_000) == .preserveProgress)
+        #expect(StartupRecoveryAssessment.assess(checkpoint: checkpoint(), current: nil, now: date(11_000)) == .preserveProgress)
+    }
+
+    // MARK: Breaks owed at the save
+
+    /// Power held down during a long break: the time away must finish it, not show it again.
+    @Test func poweredOffLongBreakIsNotShownAgain() {
+        let schedule = makeSchedule(breakInterval: 3300, repetitionRule: rule)
+        let saved = checkpoint(onScreen(schedule, left: 840))
+        let assessment = assess(saved, now: 11_000)
+        #expect(assessment == .restarted(1000))
+        let (restored, locker) = restart([schedule], saved.enforcement, away: 1000)
+        #expect(!locker.isShowing)
+        #expect(restored.captureEnforcementState().repetitionIndices[schedule.id] == 0)
+        #expect(restored.currentStatistics.breaksCompleted == 1)
+        restored.stop()
+    }
+
+    /// Ten minutes of a long break on screen and six minutes off: the break's time has passed,
+    /// so it counts as the long break and the cycle restarts.
+    @Test func longBreakFinishedByTimeAwayRestartsTheCycle() {
+        let schedule = makeSchedule(breakInterval: 3300, repetitionRule: rule)
+        let (coordinator, locker) = restart([schedule], onScreen(schedule, left: 300), away: 360)
         #expect(!locker.isShowing)
         #expect(coordinator.captureEnforcementState().repetitionIndices[schedule.id] == 0)
         #expect(coordinator.currentStatistics.breaksCompleted == 1)
         coordinator.stop()
     }
 
-    @Test func thresholdsArePerScheduleIncludingDisabledSchedules() {
-        let a = makeSchedule(repetitionRule: .init(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 600))
-        var b = makeSchedule(repetitionRule: .init(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 1800))
-        b.isEnabled = false
-        let state = EnforcementState(repetitionIndices: [a.id: 2, b.id: 2])
-        let result = assess(checkpoint(), boot: 11_200).applying(to: state, schedules: [a, b])
-        #expect(result.repetitionIndices[a.id] == 0)
-        #expect(result.repetitionIndices[b.id] == 2)
+    @Test(arguments: [200.0, 300.0])
+    func postponedBreakIsDoneOnlyOnceTimeAwayCoversIt(away: TimeInterval) {
+        let schedule = makeSchedule(breakInterval: 1800, breakDuration: 300)
+        let (coordinator, _) = restart([schedule], onScreen(schedule, duration: 300, left: 300, postponed: true), away: away)
+        #expect(coordinator.captureEnforcementState().postponedScheduleID == (away < 300 ? schedule.id : nil))
+        #expect(coordinator.currentStatistics.breaksCompleted == (away < 300 ? 0 : 1))
+        coordinator.stop()
     }
 
-    @Test func currentBootObservationConsumesInferenceOnTheNextLaunch() throws {
-        var saved = checkpoint()
-        let assessment = assess(saved)
-        #expect(assessment == .inferredInterruption(6900))
-        saved.savedAt = date(17_300)
-        saved.observation = observation("new", boot: 17_200, elapsed: 100)
-        let decoded = try JSONDecoder().decode(CoordinatorCheckpoint.self, from: JSONEncoder().encode(saved))
-        #expect(assess(decoded, now: 20_000) == .preserveProgress)
+    // MARK: Nothing owed at the save
+
+    @Test(arguments: [240.0, 360.0])
+    func upcomingBreakCountsAsTakenOnceTimeAwayCoversIt(away: TimeInterval) {
+        let time = ManualCoordinatorClock()
+        let schedule = makeSchedule(breakInterval: 1800, breakDuration: 300)
+        let state = EnforcementState(dailyBreakCounts: [schedule.id: 1],
+            recovery: BreakRecoveryState(remainingWork: [schedule.id: 600], ownerScheduleID: schedule.id))
+        let (coordinator, _) = restart([schedule], state, away: away, time: time)
+        let next = coordinator.captureEnforcementState().pendingBreakDates[schedule.id]
+        #expect(next == time.clock.now().addingTimeInterval(away < 300 ? 600 : 1800))
+        #expect(coordinator.currentStatistics.breaksCompleted == (away < 300 ? 0 : 1))
+        coordinator.stop()
+    }
+
+    @Test(arguments: [600.0, 7200.0])
+    func longBreakNextIsTakenOnlyByALongEnoughAbsence(away: TimeInterval) async {
+        let time = ManualCoordinatorClock()
+        let schedule = makeSchedule(breakInterval: 100, intervalCycle: [.init(duration: 100), .init(duration: 200)],
+                                    repetitionRule: rule)
+        let state = EnforcementState(dailyBreakCounts: [schedule.id: 4], cycleIndices: [schedule.id: 1],
+            repetitionIndices: [schedule.id: 2], consecutiveDismissalCounts: [schedule.id: 2],
+            recovery: BreakRecoveryState(remainingWork: [schedule.id: 30], ownerScheduleID: schedule.id))
+        let locker = MockLocker()
+        let coordinator = BreakCoordinator(scheduler: ScheduleEvaluator(), detector: MockDetector(), locker: locker, clock: time.clock)
+        coordinator.start(with: [schedule], preferences: AppPreferences(), restoring: state, startupRecovery: .restarted(away))
+        let taken = away >= 900
+        let snapshot = coordinator.captureEnforcementState()
+        #expect(snapshot.repetitionIndices[schedule.id] == (taken ? 0 : 2))
+        #expect(snapshot.dailyBreakCounts[schedule.id] == (taken ? 5 : 4))
+        #expect(snapshot.consecutiveDismissalCounts[schedule.id] == (taken ? 0 : 2))
+        #expect(snapshot.pendingBreakDates[schedule.id] == time.clock.now().addingTimeInterval(taken ? 100 : 30))
+        #expect(coordinator.currentStatistics.breaksCompleted == (taken ? 1 : 0))
+        time.advance(taken ? 100 : 30)
+        #expect(await waitUntil { locker.isShowing })
+        #expect(locker.lastDuration == (taken ? 300 : 900))
+        coordinator.stop()
     }
 }
