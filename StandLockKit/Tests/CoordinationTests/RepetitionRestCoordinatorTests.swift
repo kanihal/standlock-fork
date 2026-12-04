@@ -31,11 +31,13 @@ struct RepetitionRestCoordinatorTests {
         coordinator.handleScreenLock()
         time.advance(duration)
         coordinator.handleScreenUnlock()
-        let expectedIndex = duration >= 1200 ? 0 : 3
+        // Time away is not one of the short breaks; only a rest as long as the long break
+        // restarts the cycle.
+        let expectedIndex = duration >= 1200 ? 0 : 2
         #expect(coordinator.captureEnforcementState().repetitionIndices[schedule.id] == expectedIndex)
         time.advance(100)
         #expect(await waitUntil { locker.isShowing })
-        #expect(locker.lastDuration == (duration >= 1200 ? 300 : 1200))
+        #expect(locker.lastDuration == 300)
         coordinator.stop()
     }
 
@@ -122,7 +124,8 @@ struct RepetitionRestCoordinatorTests {
     @Test func shorterAbsencesSeparatedByWorkDoNotCombine() {
         let time = ManualCoordinatorClock()
         let schedule = schedule()
-        let coordinator = start(time, MockLocker(), schedules: [schedule])
+        let coordinator = start(time, MockLocker(), schedules: [schedule],
+            state: EnforcementState(repetitionIndices: [schedule.id: 1]))
         coordinator.handleScreenLock()
         time.advance(600)
         coordinator.handleScreenUnlock()
@@ -131,7 +134,7 @@ struct RepetitionRestCoordinatorTests {
         coordinator.handleScreenLock()
         time.advance(600)
         coordinator.handleScreenUnlock()
-        #expect(coordinator.captureEnforcementState().repetitionIndices[schedule.id] == 2)
+        #expect(coordinator.captureEnforcementState().repetitionIndices[schedule.id] == 1)
         coordinator.stop()
     }
 
@@ -204,7 +207,7 @@ struct RepetitionRestCoordinatorTests {
         coordinator.stop()
     }
 
-    @Test func aShortRestCreditsOnlyTheOwnedSchedule() {
+    @Test func aShortRestMovesNoSchedulesCycle() {
         let time = ManualCoordinatorClock()
         let a = schedule()
         let b = schedule()
@@ -213,7 +216,7 @@ struct RepetitionRestCoordinatorTests {
         coordinator.handleScreenLock()
         time.advance(300)
         coordinator.handleScreenUnlock()
-        #expect(coordinator.captureEnforcementState().repetitionIndices[a.id] == 2)
+        #expect(coordinator.captureEnforcementState().repetitionIndices[a.id] == 1)
         #expect(coordinator.captureEnforcementState().repetitionIndices[b.id] == 1)
         coordinator.stop()
     }

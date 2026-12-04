@@ -574,9 +574,11 @@ public final class BreakCoordinator {
     }
 
     /// Time away -- a restart, screen lock or sleep -- is measured against each break's own
-    /// configured length: an owed break is done once its time has passed, and with nothing owed
-    /// the upcoming break counts as taken once away covers it. Returns whether the owner's
-    /// break was settled.
+    /// configured length: an owed break is done once its time has passed. With nothing owed,
+    /// time away is rest rather than one of the scheduled breaks: once it covers the upcoming
+    /// break the countdown restarts, but nothing is counted, so the short/long cycle moves only
+    /// with breaks that were shown, or restarts after a rest as long as the long break.
+    /// Returns whether the owner's break was settled.
     private func settleTimeAway(_ away: TimeInterval, ownerID: UUID?) -> Bool {
         resetStreaks(coveredBy: away)
         let owedNothing = dormantBreaks.isEmpty && postponedSchedule == nil
@@ -604,11 +606,8 @@ public final class BreakCoordinator {
            let schedule = activeSchedules.first(where: { $0.id == id && $0.isEnabled }),
            scheduler.isWithinActiveWindow(schedule, at: clock.now()), !isCapReached(schedule),
            away >= currentBreakDuration(for: schedule) {
-            let event = BreakEvent(scheduledAt: clock.now(), duration: currentBreakDuration(for: schedule),
-                                   level: schedule.disciplineLevel, scheduleId: id)
-            dailyBreakCounts[id, default: 0] += 1
-            cycleIndices[id, default: 0] += 1
-            finish(event, schedule, rest: away)
+            restoredPendingBreaks.removeValue(forKey: id)
+            settled = true
         }
         recordObservedLongRest(duration: away)
         return settled

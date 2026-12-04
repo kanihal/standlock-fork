@@ -110,7 +110,7 @@ struct StartupRecoveryTests {
     // MARK: Nothing owed at the save
 
     @Test(arguments: [240.0, 360.0])
-    func upcomingBreakCountsAsTakenOnceTimeAwayCoversIt(away: TimeInterval) {
+    func upcomingCountdownRestartsOnceTimeAwayCoversTheBreak(away: TimeInterval) {
         let time = ManualCoordinatorClock()
         let schedule = makeSchedule(breakInterval: 1800, breakDuration: 300)
         let state = EnforcementState(dailyBreakCounts: [schedule.id: 1],
@@ -118,12 +118,12 @@ struct StartupRecoveryTests {
         let (coordinator, _) = restart([schedule], state, away: away, time: time)
         let next = coordinator.captureEnforcementState().pendingBreakDates[schedule.id]
         #expect(next == time.clock.now().addingTimeInterval(away < 300 ? 600 : 1800))
-        #expect(coordinator.currentStatistics.breaksCompleted == (away < 300 ? 0 : 1))
+        #expect(coordinator.currentStatistics.breaksCompleted == 0)
         coordinator.stop()
     }
 
     @Test(arguments: [600.0, 7200.0])
-    func longBreakNextIsTakenOnlyByALongEnoughAbsence(away: TimeInterval) async {
+    func longBreakNextIsReplacedOnlyByALongEnoughAbsence(away: TimeInterval) async {
         let time = ManualCoordinatorClock()
         let schedule = makeSchedule(breakInterval: 100, intervalCycle: [.init(duration: 100), .init(duration: 200)],
                                     repetitionRule: rule)
@@ -133,16 +133,18 @@ struct StartupRecoveryTests {
         let locker = MockLocker()
         let coordinator = BreakCoordinator(scheduler: ScheduleEvaluator(), detector: MockDetector(), locker: locker, clock: time.clock)
         coordinator.start(with: [schedule], preferences: AppPreferences(), restoring: state, startupRecovery: .restarted(away))
-        let taken = away >= 900
+        // A rest as long as the long break restarts the cycle and the countdown, but is not
+        // counted as a break: the next work block is the one after the interrupted one.
+        let rested = away >= 900
         let snapshot = coordinator.captureEnforcementState()
-        #expect(snapshot.repetitionIndices[schedule.id] == (taken ? 0 : 2))
-        #expect(snapshot.dailyBreakCounts[schedule.id] == (taken ? 5 : 4))
-        #expect(snapshot.consecutiveDismissalCounts[schedule.id] == (taken ? 0 : 2))
-        #expect(snapshot.pendingBreakDates[schedule.id] == time.clock.now().addingTimeInterval(taken ? 100 : 30))
-        #expect(coordinator.currentStatistics.breaksCompleted == (taken ? 1 : 0))
-        time.advance(taken ? 100 : 30)
+        #expect(snapshot.repetitionIndices[schedule.id] == (rested ? 0 : 2))
+        #expect(snapshot.dailyBreakCounts[schedule.id] == 4)
+        #expect(snapshot.consecutiveDismissalCounts[schedule.id] == (rested ? nil : 2))
+        #expect(snapshot.pendingBreakDates[schedule.id] == time.clock.now().addingTimeInterval(rested ? 200 : 30))
+        #expect(coordinator.currentStatistics.breaksCompleted == 0)
+        time.advance(rested ? 200 : 30)
         #expect(await waitUntil { locker.isShowing })
-        #expect(locker.lastDuration == (taken ? 300 : 900))
+        #expect(locker.lastDuration == (rested ? 300 : 900))
         coordinator.stop()
     }
 }

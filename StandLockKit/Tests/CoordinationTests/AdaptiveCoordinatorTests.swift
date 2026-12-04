@@ -31,6 +31,31 @@ struct AdaptiveCoordinatorTests {
         coordinator.stop()
     }
 
+    /// The screen locked five idle minutes after a long break and stayed locked for 6 min 48 s.
+    /// That rest restarts the countdown but is not one of the two short breaks before a long one.
+    @Test func lockAfterALongBreakDoesNotUseUpAShortBreak() async {
+        let time = ManualCoordinatorClock()
+        let locker = MockLocker()
+        let schedule = makeSchedule(breakInterval: 3300, repetitionRule:
+            RepetitionRule(shortBreakCount: 2, shortBreakDuration: 300, longBreakDuration: 900))
+        let coordinator = make(time, locker, schedules: [schedule],
+                               state: EnforcementState(repetitionIndices: [schedule.id: 2]))
+        time.advance(3300)
+        #expect(await waitUntil { locker.isShowing })
+        #expect(locker.lastDuration == 900)
+        time.advance(900)
+        #expect(await waitUntil { coordinator.currentStatistics.breaksCompleted == 1 })
+        time.advance(300)
+        coordinator.handleScreenLock()
+        time.advance(408)
+        coordinator.handleScreenUnlock()
+        let state = coordinator.captureEnforcementState()
+        #expect(state.repetitionIndices[schedule.id] == 0)
+        #expect(state.pendingBreakDates[schedule.id] == time.clock.now().addingTimeInterval(3300))
+        #expect(coordinator.currentStatistics.breaksCompleted == 1)
+        coordinator.stop()
+    }
+
     @Test(arguments: [299.0, 300.0, 600.0])
     func theBreaksOwnLengthDeterminesReset(duration: TimeInterval) {
         let time = ManualCoordinatorClock()
@@ -48,7 +73,7 @@ struct AdaptiveCoordinatorTests {
         let state = coordinator.captureEnforcementState()
         #expect(state.pendingBreakDates[schedule.id] == time.clock.now().addingTimeInterval(duration >= 300 ? 2700 : 1500))
         #expect(state.consecutiveDismissalCounts[disabledID] == (duration >= 300 ? nil : 2))
-        #expect(state.dailyBreakCounts[schedule.id, default: 0] == (duration >= 300 ? 1 : 0))
+        #expect(state.dailyBreakCounts[schedule.id, default: 0] == 0)
         coordinator.stop()
     }
 
@@ -402,8 +427,8 @@ struct AdaptiveCoordinatorTests {
         next.handleScreenLock()
         time.advance(300)
         next.handleScreenUnlock()
-        #expect(await waitUntil { completions.count == 1 })
-        #expect(completions.first?.scheduleId == b.id)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(completions.isEmpty)
         next.stop()
         listener.cancel()
     }

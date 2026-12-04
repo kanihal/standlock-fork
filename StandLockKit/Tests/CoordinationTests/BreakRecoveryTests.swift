@@ -282,10 +282,10 @@ struct BreakRecoveryTests {
                                            locker: MockLocker(), clock: time.clock)
         coordinator.start(with: [a, b], preferences: AppPreferences(), restoring: state, startupRecovery: .restarted(600))
         let snapshot = coordinator.captureEnforcementState()
-        #expect(snapshot.repetitionIndices[a.id] == 3)
+        #expect(snapshot.repetitionIndices[a.id] == 2)
         #expect(snapshot.repetitionIndices[b.id] == 0)
         #expect(snapshot.consecutiveDismissalCounts.isEmpty || snapshot.consecutiveDismissalCounts[a.id] == 0)
-        #expect(coordinator.currentStatistics.breaksCompleted == 1)
+        #expect(coordinator.currentStatistics.breaksCompleted == 0)
         coordinator.stop()
     }
 
