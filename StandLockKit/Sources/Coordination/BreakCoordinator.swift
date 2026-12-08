@@ -42,6 +42,9 @@ public final class BreakCoordinator {
     private var queuedEvents: [CoordinatorEvent] = []
     /// Synchronous persistence precedes presentation and completion notifications.
     public var onCheckpoint: ((EnforcementState, BreakStatistics) -> Bool)?
+    /// Called once a break's own timer has run out on screen and its completion is saved, so the
+    /// Mac can be locked. Breaks that end while away, or are skipped or escaped, do not call it.
+    public var onBreakTimeUp: (() -> Void)?
     public var hasUnfinishedBreak: Bool { currentBreak != nil || !dormantBreaks.isEmpty || pendingOverlayDismissal }
     public var currentStatistics: BreakStatistics { statistics }
     /// A global pause must not suspend a currently enforced Strict or zero-limit schedule.
@@ -762,10 +765,12 @@ public final class BreakCoordinator {
         }
     }
 
-    public func completeActiveBreak(expectedBreakID: UUID? = nil) {
+    @discardableResult
+    public func completeActiveBreak(expectedBreakID: UUID? = nil) -> Bool {
         guard let event = currentBreak, let schedule = currentSchedule, !isSuspended,
-              expectedBreakID == nil || expectedBreakID == event.id else { return }
+              expectedBreakID == nil || expectedBreakID == event.id else { return false }
         completeBreak(event: event, schedule: schedule)
+        return true
     }
 
     public func changeDisciplineLevel(_ level: DisciplineLevel) {
@@ -1114,7 +1119,7 @@ public final class BreakCoordinator {
             do { try await self.clock.sleep(max(0, deadline - self.clock.elapsed())) }
             catch { return }
             guard !Task.isCancelled, !self.isSuspended, self.clock.elapsed() >= deadline else { return }
-            self.completeActiveBreak(expectedBreakID: event.id)
+            if self.completeActiveBreak(expectedBreakID: event.id) { self.onBreakTimeUp?() }
         }
         stateChanged()
     }

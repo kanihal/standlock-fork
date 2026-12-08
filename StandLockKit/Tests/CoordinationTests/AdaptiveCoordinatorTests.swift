@@ -31,6 +31,50 @@ struct AdaptiveCoordinatorTests {
         coordinator.stop()
     }
 
+    /// When a break's own timer runs out the app locks the Mac, and the next work interval
+    /// starts only once you unlock, however long you were away.
+    @Test(arguments: [120.0, 600.0])
+    func breakEndLocksTheScreenAndTheNextIntervalStartsAtUnlock(away: TimeInterval) async {
+        let time = ManualCoordinatorClock()
+        let locker = MockLocker()
+        let schedule = makeSchedule(breakInterval: 3300, breakDuration: 300)
+        let coordinator = make(time, locker, schedules: [schedule])
+        var lockRequests = 0
+        coordinator.onBreakTimeUp = { lockRequests += 1 }
+        time.advance(3300)
+        #expect(await waitUntil { locker.isShowing })
+        time.advance(300)
+        #expect(await waitUntil { lockRequests == 1 })
+        #expect(!locker.isShowing)
+        coordinator.handleScreenLock()
+        time.advance(away)
+        coordinator.handleScreenUnlock()
+        #expect(coordinator.captureEnforcementState().pendingBreakDates[schedule.id]
+            == time.clock.now().addingTimeInterval(3300))
+        #expect(lockRequests == 1)
+        coordinator.stop()
+    }
+
+    /// A break whose time passed while you were already away ends when you unlock; locking
+    /// again then would shut you out right after logging in.
+    @Test func breakFinishedWhileAwayDoesNotLockAgain() async {
+        let time = ManualCoordinatorClock()
+        let locker = MockLocker()
+        let schedule = makeSchedule(breakInterval: 100, breakDuration: 300)
+        let coordinator = make(time, locker, schedules: [schedule])
+        var lockRequests = 0
+        coordinator.onBreakTimeUp = { lockRequests += 1 }
+        time.advance(100)
+        #expect(await waitUntil { locker.isShowing })
+        coordinator.handleScreenLock()
+        time.advance(400)
+        coordinator.handleScreenUnlock()
+        #expect(coordinator.currentStatistics.breaksCompleted == 1)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(lockRequests == 0)
+        coordinator.stop()
+    }
+
     /// The screen locked five idle minutes after a long break and stayed locked for 6 min 48 s.
     /// That rest restarts the countdown but is not one of the two short breaks before a long one.
     @Test func lockAfterALongBreakDoesNotUseUpAShortBreak() async {

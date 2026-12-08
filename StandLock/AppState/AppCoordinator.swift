@@ -4,6 +4,7 @@ import Coordination
 import StandLockCore
 import Scheduling
 import Detection
+import Locking
 
 @MainActor
 private final class OnboardingWindowCloseDelegate: NSObject, NSWindowDelegate {
@@ -384,6 +385,8 @@ final class AppCoordinator: ObservableObject {
         breakCoordinator.onCheckpoint = { [weak self] state, stats in
             self?.persistCoordinatorState(state, statistics: stats) ?? false
         }
+        // Nobody can use the Mac while you are away, and the next interval waits for the unlock.
+        breakCoordinator.onBreakTimeUp = { ScreenLocker.lockNow() }
 
         overlayController.onSkip = { [weak breakCoordinator] id in
             breakCoordinator?.skipActiveBreak(expectedBreakID: id)
