@@ -386,7 +386,7 @@ final class AppCoordinator: ObservableObject {
             self?.persistCoordinatorState(state, statistics: stats) ?? false
         }
         // Nobody can use the Mac while you are away, and the next interval waits for the unlock.
-        breakCoordinator.onBreakTimeUp = { ScreenLocker.lockNow() }
+        breakCoordinator.onBreakTimeUp = { Task { await ScreenLocker.lockOnceOverlaysClose() } }
 
         overlayController.onSkip = { [weak breakCoordinator] id in
             breakCoordinator?.skipActiveBreak(expectedBreakID: id)

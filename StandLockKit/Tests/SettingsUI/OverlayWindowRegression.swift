@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import StandLockCore
+import Locking
 
 /// Runs the real overlay controller on every connected display with isolated defaults.
 @main
@@ -21,6 +22,13 @@ struct OverlayWindowRegression {
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
             NSApp.updateWindows()
         }
+    }
+
+    @MainActor private static func settle(_ work: @escaping @MainActor () async -> Bool) -> Bool {
+        var result: Bool?
+        Task { result = await work() }
+        while result == nil { updateUI(for: 0.01) }
+        return result ?? false
     }
 
     @MainActor private static func assertDisposed(_ windows: [BreakOverlayWindow], closedWindowNumbers: Set<Int>) {
@@ -73,6 +81,8 @@ struct OverlayWindowRegression {
                 var shownWindows = app.windows.compactMap { $0 as? BreakOverlayWindow }.filter(\.isVisible)
                 require(shownWindows.count == NSScreen.screens.count, "Every display must have one break window")
                 require(shownWindows.allSatisfy { $0.canBecomeKey && $0.canBecomeMain })
+                require(!settle { await ScreenLocker.overlaysClose(within: .milliseconds(200)) },
+                        "The screen must not be locked over a break that is still showing")
                 if iteration == 0 {
                     // Activation can itself emit a screen-parameters notification;
                     // let the controller's display-change throttle settle first.
@@ -85,15 +95,15 @@ struct OverlayWindowRegression {
                                  "A display change must replace the overlays on every display")
                 }
                 controller.dismissOverlay()
+                // The app locks the screen as a break ends. Locking before the window server took
+                // the closed overlays down left one covering a display, blank, after the unlock.
+                require(settle { await ScreenLocker.overlaysClose(within: .seconds(3)) },
+                        "Every break window must leave the window server before the screen is locked")
                 updateUI()
                 assertDisposed(shownWindows, closedWindowNumbers: closedWindowNumbers)
                 require(!controller.isShowing)
                 require(app.activationPolicy() == policy)
-                let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-                require(!windows.contains {
-                    ($0[kCGWindowOwnerPID as String] as? Int) == Int(ProcessInfo.processInfo.processIdentifier)
-                        && ($0[kCGWindowLayer as String] as? Int) == Int(NSWindow.Level.screenSaver.rawValue)
-                }, "WindowServer still has a visible break window after dismissal")
+                require(!ScreenLocker.overlayIsOnScreen(), "WindowServer still has a visible break window after dismissal")
 
                 NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
                 updateUI()
