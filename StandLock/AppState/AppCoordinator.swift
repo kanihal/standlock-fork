@@ -180,6 +180,15 @@ final class AppCoordinator: ObservableObject {
             preferences = decoded
         }
 
+        // First launch only. Stored right away: closing onboarding must not lose the schedules,
+        // and deleting them must not bring them back.
+        if !hasCompletedOnboarding, UserDefaults.standard.object(forKey: "schedules") == nil {
+            schedules = StarterSetup.schedules
+            preferences = StarterSetup.preferences
+            saveSchedules()
+            savePreferences()
+        }
+
         if let prefData = UserDefaults.standard.data(forKey: "preferences"),
            let json = try? JSONSerialization.jsonObject(with: prefData) as? [String: Any],
            let raw = json["escalationLevel"] as? Int, raw > 0 {
@@ -801,7 +810,6 @@ final class AppCoordinator: ObservableObject {
             rootView: LocalizedRoot(store: languageStore) {
                 OnboardingView(scene: self.preferences.menuScene)
                     .environmentObject(self)
-                    .environmentObject(self.permissionChecker)
             }
         )
         // The root has a fixed frame; without this SwiftUI resizes the window to each step.
@@ -809,7 +817,7 @@ final class AppCoordinator: ObservableObject {
         window.contentView = hostingView
         window.center()
 
-        // Closing means finished with nothing set up, so the window does not come back.
+        // Closing means finished with the starter setup, so the window does not come back.
         let delegate = OnboardingWindowCloseDelegate { [weak self] in
             self?.completeOnboarding()
         }
@@ -824,7 +832,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     /// Stores what onboarding chose. The login item goes first: if it throws, nothing else is
-    /// stored and the window stays, so a retry does not add a second schedule.
+    /// stored and the window stays for a retry.
     func finishOnboarding(with choices: OnboardingChoices) throws {
         if choices.launchAtLogin {
             try LaunchAtLogin.set(true)
@@ -832,9 +840,6 @@ final class AppCoordinator: ObservableObject {
         // `preferences` has no observer that saves it while Settings is closed.
         preferences.menuScene = choices.scene
         savePreferences()
-        if let schedule = choices.schedule(named: languageStore.string("Work Hours")) {
-            addSchedule(schedule)
-        }
         completeOnboarding()
     }
 

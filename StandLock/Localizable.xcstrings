@@ -9334,198 +9334,6 @@
         }
       }
     },
-    "Your first schedule" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "İlk programın"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的第一个日程"
-          }
-        }
-      }
-    },
-    "Weekdays, 09:00 to 17:00. You can change any of it later in Settings." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hafta içi, 09:00-17:00. Hepsini sonra Ayarlar'dan değiştirebilirsin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作日，09:00 至 17:00。之后可以在设置中更改任何一项。"
-          }
-        }
-      }
-    },
-    "Every 45 minutes, a 5 minute break" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "45 dakikada bir, 5 dakika mola"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每 45 分钟休息 5 分钟"
-          }
-        }
-      }
-    },
-    "Recommended" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Önerilen"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "推荐"
-          }
-        }
-      }
-    },
-    "Every 25 minutes, a 5 minute break" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "25 dakikada bir, 5 dakika mola"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每 25 分钟休息 5 分钟"
-          }
-        }
-      }
-    },
-    "Every 52 minutes, a 17 minute break" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "52 dakikada bir, 17 dakika mola"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每 52 分钟休息 17 分钟"
-          }
-        }
-      }
-    },
-    "Every 20 minutes, 20 seconds away from the screen" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "20 dakikada bir, 20 saniye ekrandan uzak"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每 20 分钟离开屏幕 20 秒"
-          }
-        }
-      }
-    },
-    "How you get out of a break" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Moladan nasıl çıkarsın"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "如何结束休息"
-          }
-        }
-      }
-    },
-    "Click Skip." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Atla'ya tıkla."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "点击“跳过”。"
-          }
-        }
-      }
-    },
-    "Wait, then type a phrase." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bekle, sonra bir cümle yaz."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待，然后输入一句话。"
-          }
-        }
-      }
-    },
-    "Keyboard and mouse are blocked. Hold Control, Option and Command to leave. Needs permission in System Settings." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Klavye ve fare kilitlenir. Çıkmak için Control, Option ve Command'a basılı tut. Sistem Ayarları'ndan izin ister."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "键盘和鼠标会被锁定。按住 Control、Option 和 Command 即可退出。需要在系统设置中授权。"
-          }
-        }
-      }
-    },
-    "Set Up Later" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sonra Kurarım"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "稍后设置"
-          }
-        }
-      }
-    },
     "Back" : {
       "localizations" : {
         "tr" : {
@@ -9538,22 +9346,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "返回"
-          }
-        }
-      }
-    },
-    "Create Schedule" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Program Oluştur"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "创建日程"
           }
         }
       }
@@ -9670,18 +9462,18 @@
         }
       }
     },
-    "Step %lld of 4" : {
+    "Step %lld of 3" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adım %lld / 4"
+            "value" : "Adım %lld / 3"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第 %lld 步，共 4 步"
+            "value" : "第 %lld 步，共 3 步"
           }
         }
       }

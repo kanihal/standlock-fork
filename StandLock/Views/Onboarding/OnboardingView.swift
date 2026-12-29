@@ -8,7 +8,6 @@ struct OnboardingView: View {
     static let size = CGSize(width: 520, height: 640)
 
     @EnvironmentObject private var coordinator: AppCoordinator
-    @EnvironmentObject private var checker: PermissionChecker
     @State private var step: OnboardingStep = .welcome
     @State private var choices: OnboardingChoices
     @State private var loginError: String?
@@ -38,7 +37,6 @@ struct OnboardingView: View {
     private var page: some View {
         switch step {
         case .welcome: OnboardingWelcomeStep()
-        case .schedule: OnboardingScheduleStep(choices: $choices)
         case .scene: OnboardingSceneStep(scene: $choices.scene)
         case .menuBar: OnboardingMenuBarStep(launchAtLogin: $choices.launchAtLogin, loginError: loginError)
         }
@@ -48,13 +46,6 @@ struct OnboardingView: View {
         HStack(spacing: 10) {
             stepDots
                 .padding(.trailing, 6)
-            if step == .schedule {
-                Button("Set Up Later") {
-                    choices.createsSchedule = false
-                    step = .scene
-                }
-                .controlSize(.large)
-            }
             Spacer()
             if let previous = step.previous {
                 Button("Back") { step = previous }
@@ -78,26 +69,18 @@ struct OnboardingView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Step \(step.rawValue + 1) of 4"))
+        .accessibilityLabel(Text("Step \(step.rawValue + 1) of 3"))
     }
 
     private var primaryTitle: LocalizedStringKey {
         switch step {
         case .welcome, .scene: "Continue"
-        case .schedule: "Create Schedule"
         case .menuBar: "Done"
         }
     }
 
     private func primary() {
         switch step {
-        case .schedule:
-            choices.createsSchedule = true
-            // A Strict schedule without the permission runs as Firm, so the flow moves on.
-            if choices.asksForStrictPermission(strictAvailable: checker.strictModeAvailable) {
-                checker.requestStrictPermission()
-            }
-            step = .scene
         case .menuBar:
             do {
                 try coordinator.finishOnboarding(with: choices)
