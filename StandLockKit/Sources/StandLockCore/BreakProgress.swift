@@ -34,6 +34,14 @@ public func formatCountdown(secondsRemaining: TimeInterval) -> String {
     return String(format: "%d:%02d", minutes, seconds)
 }
 
+/// Hours and minutes left on a break, or `nil` from an hour down, where the break screen counts
+/// `mm:ss`. Minutes round up, so a 125 minute break opens on 2 hrs, 5 mins.
+public func breakHoursAndMinutes(secondsRemaining: TimeInterval) -> (hours: Int, minutes: Int)? {
+    guard secondsRemaining > 3600 else { return nil }
+    let minutes = Int((secondsRemaining / 60).rounded(.up))
+    return (minutes / 60, minutes % 60)
+}
+
 public func formatMenuBarTimer(
     secondsRemaining: TimeInterval,
     showFullTimer: Bool,

@@ -15,6 +15,22 @@ struct BreakProgressTests {
         #expect(formatCountdown(secondsRemaining: seconds) == expected)
     }
 
+    // MARK: - breakHoursAndMinutes
+
+    @Test(arguments: [
+        (7500.0, 2, 5), (7441.0, 2, 5), (7440.0, 2, 4), (7200.0, 2, 0), (7141.0, 2, 0), (3601.0, 1, 1),
+    ])
+    func longBreakShowsHoursAndMinutes(seconds: TimeInterval, hours: Int, minutes: Int) throws {
+        let left = try #require(breakHoursAndMinutes(secondsRemaining: seconds))
+        #expect(left.hours == hours)
+        #expect(left.minutes == minutes)
+    }
+
+    @Test(arguments: [3600.0, 59.0, 0.0, -3.0])
+    func breakOfAnHourOrLessHasNoHours(seconds: TimeInterval) {
+        #expect(breakHoursAndMinutes(secondsRemaining: seconds) == nil)
+    }
+
     // MARK: - calculateBreakProgress
 
     @Test func breakActiveReturnsOne() {
