@@ -189,7 +189,7 @@ public final class BreakCoordinator {
                 restorePause(until: deadline)
             }
         } else if let recovery = state.recovery {
-            restoreRecovery(recovery)
+            restoreRecovery(recovery, slots: state.pendingBreakDates)
             let settled = away > 0 && settleTimeAway(away, ownerID: recovery.ownerScheduleID)
             restoreEligibleBreak(allowSuspended: true, preferredScheduleID: recovery.ownerScheduleID)
             if isSuspended {
@@ -265,15 +265,25 @@ public final class BreakCoordinator {
             pauseDeadline: pauseDeadline)
     }
 
-    private func restoreRecovery(_ recovery: BreakRecoveryState) {
+    private func restoreRecovery(_ recovery: BreakRecoveryState, slots: [UUID: Date]) {
         let ids = Set(activeSchedules.map(\.id))
         dormantBreaks = recovery.breaks.filter { ids.contains($0.key) }
-        restoredPendingBreaks = recovery.remainingWork.filter { ids.contains($0.key) }.mapValues {
-            clock.now().addingTimeInterval(max(0.001, $0))
-        }
+        restoredPendingBreaks = resumedDates(recovery.remainingWork.filter { ids.contains($0.key) }, slots: slots)
         if let deadline = recovery.pauseDeadline, deadline > clock.now() { restorePause(until: deadline) }
         if let id = postponedSchedule?.id, let item = dormantBreaks.removeValue(forKey: id) {
             postponedBreak = item.event
+        }
+    }
+
+    /// Work countdowns pause while away and resume with what was left. A break tied to the clock
+    /// keeps the slot it had.
+    private func resumedDates(_ remaining: [UUID: TimeInterval], slots: [UUID: Date]) -> [UUID: Date] {
+        let now = clock.now()
+        return remaining.reduce(into: [:]) { dates, item in
+            let schedule = activeSchedules.first { $0.id == item.key }
+            dates[item.key] = schedule.flatMap { scheduler.clockBreak(for: $0, at: now) } == nil
+                ? now.addingTimeInterval(max(0.001, item.value))
+                : slots[item.key]
         }
     }
 
@@ -425,7 +435,7 @@ public final class BreakCoordinator {
         case .returned(let duration):
             rolloverIfNeeded()
             emit(.systemSuspensionChanged(false))
-            restoredPendingBreaks = awayRemainingWork.mapValues { clock.now().addingTimeInterval(max(0.001, $0)) }
+            restoredPendingBreaks = resumedDates(awayRemainingWork, slots: pendingDates)
             if currentBreak != nil {
                 // Its deadline kept running while away: rearm finishes it once its time has
                 // passed, otherwise shows what is left.
@@ -563,9 +573,7 @@ public final class BreakCoordinator {
     public func resumeAfterTerminationPrompt() {
         guard terminationPromptIsShowing else { return }
         terminationPromptIsShowing = false
-        restoredPendingBreaks.merge(terminationPromptRemainingWork.mapValues {
-            clock.now().addingTimeInterval(max(0.001, $0))
-        }) { _, restored in restored }
+        restoredPendingBreaks.merge(resumedDates(terminationPromptRemainingWork, slots: pendingDates)) { _, restored in restored }
         terminationPromptRemainingWork = [:]
         restoreEligibleBreak(preferredScheduleID: terminationPromptOwnerID)
         if currentBreak?.scheduleId == terminationPromptOwnerID
@@ -645,7 +653,7 @@ public final class BreakCoordinator {
             $0.breaksSkipped += 1
             $0.currentStreak = 0
         }
-        scheduleNextBreak(searchFrom: anchor)
+        scheduleNextBreak(searchFrom: anchor, dismissed: schedule.id)
     }
 
     public func skipActiveBreak(expectedBreakID: UUID? = nil) {
@@ -668,7 +676,7 @@ public final class BreakCoordinator {
         currentSchedule = nil
         activeRestStartedAt = nil
         longestActiveRest = 0
-        scheduleNextBreak(searchFrom: anchor)
+        scheduleNextBreak(searchFrom: anchor, dismissed: schedule.id)
     }
 
     public func escapeActiveBreak(expectedBreakID: UUID? = nil) {
@@ -691,7 +699,7 @@ public final class BreakCoordinator {
         activeRestStartedAt = nil
         longestActiveRest = 0
         // An emergency exit must leave time to change a hostile or accidentally tiny interval.
-        scheduleNextBreak(searchFrom: clock.now())
+        scheduleNextBreak(searchFrom: clock.now(), dismissed: schedule.id)
     }
 
     /// Closes the break screen without counting a skip and brings the same break back, at full
@@ -909,7 +917,9 @@ public final class BreakCoordinator {
     /// `searchFrom` is the moment the next interval is measured from. It differs from `now` only
     /// when `resetIntervalOnSkip` is off, where the skipped slot stays the anchor so a skip
     /// neither buys work time nor pulls the next break closer.
-    private func scheduleNextBreak(now: Date? = nil, searchFrom: Date? = nil) {
+    /// `dismissed` is the schedule whose break was just skipped or escaped. Its next one comes
+    /// after a fresh interval even when the break is tied to the clock.
+    private func scheduleNextBreak(now: Date? = nil, searchFrom: Date? = nil, dismissed: UUID? = nil) {
         let now = now ?? clock.now()
         breakTimer?.cancel()
         breakTimer = nil
@@ -918,6 +928,7 @@ public final class BreakCoordinator {
               currentBreak == nil else { return }
 
         var earliest: (date: Date, schedule: Schedule)?
+        let armed = pendingDates
         pendingDates = [:]
         // Carried slots compete with the freshly computed ones instead of overriding them, so a
         // schedule whose interval the user just shortened still wins with its earlier date. A
@@ -939,8 +950,10 @@ public final class BreakCoordinator {
         for schedule in activeSchedules where schedule.isEnabled {
             if dormantBreaks[schedule.id] != nil { continue }
             if isCapReached(schedule) { continue }
-            if let next = scheduler.nextBreakTime(for: schedule, after: searchFrom ?? now,
-                                                  cycleIndex: cycleIndices[schedule.id, default: 0]) {
+            let clockSlot = schedule.id == dismissed ? nil
+                : clockBreakSlot(for: schedule, carried: pendingDates[schedule.id] ?? armed[schedule.id], now: now)
+            if let next = clockSlot ?? scheduler.nextBreakTime(for: schedule, after: searchFrom ?? now,
+                                                               cycleIndex: cycleIndices[schedule.id, default: 0]) {
                 pendingDates[schedule.id] = min(pendingDates[schedule.id] ?? next, next)
                 if earliest == nil || next < earliest!.date {
                     earliest = (next, schedule)
@@ -984,6 +997,21 @@ public final class BreakCoordinator {
             guard !Task.isCancelled else { return }
             await self.triggerBreak(for: target.schedule, context: context)
         }
+    }
+
+    /// When a break tied to the clock is due: at its own time or, once that has gone by, after
+    /// the lead time. A carried slot still ahead stands, since a skip or an emergency exit may
+    /// have bought it, but never for longer than a fresh interval. Nil when the schedule has no
+    /// such break, or too little of it is left.
+    private func clockBreakSlot(for schedule: Schedule, carried: Date?, now: Date) -> Date? {
+        guard let span = scheduler.clockBreak(for: schedule, at: now) else { return nil }
+        let slot: Date
+        if let carried, carried > now {
+            slot = min(carried, max(span.start, now.addingTimeInterval(schedule.breakInterval)))
+        } else {
+            slot = span.start > now ? span.start : now.addingTimeInterval(Self.minimumLeadTime)
+        }
+        return slot < span.end && scheduler.isWithinActiveWindow(schedule, at: slot) ? slot : nil
     }
 
     /// The preference is read here, not when the timer is armed: `updatePreferences` does not
@@ -1055,7 +1083,9 @@ public final class BreakCoordinator {
             effectiveLevel = reduction
         }
 
-        let duration = currentBreakDuration(for: schedule)
+        // A late start does not push the end of a break tied to the clock.
+        let left = scheduler.clockBreak(for: schedule, at: clock.now())?.end.timeIntervalSince(clock.now())
+        let duration = min(currentBreakDuration(for: schedule), max(0, left ?? .infinity))
         currentExercise = exercises.randomElement()
         let resumed = postponedBreak.flatMap { $0.scheduleId == schedule.id ? $0 : nil }
         let breakEvent = resumed ?? BreakEvent(

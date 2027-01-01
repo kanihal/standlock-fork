@@ -151,6 +151,51 @@ struct ScheduleEvaluatorTests {
         #expect(!evaluator.isWithinActiveWindow(schedule, at: makeDate(day: 16, hour: 4)))
     }
 
+    // MARK: Breaks tied to the clock
+
+    private let bedtime = makeSchedule(
+        days: .custom([.monday]), windows: [TimeWindow(startHour: 22, startMinute: 45, endHour: 4, endMinute: 0)],
+        breakInterval: 900, breakDuration: 18000)
+
+    @Test func clockBreak_isTheSameSpanBeforeAndAfterMidnight() {
+        let span = DateInterval(start: makeDate(day: 11, hour: 23), end: makeDate(day: 12, hour: 4))
+        #expect(evaluator.clockBreak(for: bedtime, at: makeDate(day: 11, hour: 22, minute: 45)) == span)
+        #expect(evaluator.clockBreak(for: bedtime, at: makeDate(day: 11, hour: 23, minute: 30)) == span)
+        #expect(evaluator.clockBreak(for: bedtime, at: makeDate(day: 12, hour: 3, minute: 59)) == span)
+    }
+
+    @Test func clockBreak_isNilOutsideTheHoursAndOnOtherDays() {
+        #expect(evaluator.clockBreak(for: bedtime, at: makeDate(day: 11, hour: 22, minute: 44)) == nil)
+        #expect(evaluator.clockBreak(for: bedtime, at: makeDate(day: 12, hour: 4)) == nil)
+        #expect(evaluator.clockBreak(for: bedtime, at: makeDate(day: 12, hour: 23)) == nil)
+    }
+
+    /// The length is the user's choice, so an on-time break may outlast the hours.
+    @Test func clockBreak_keepsItsFullLength() {
+        var schedule = bedtime
+        schedule.breakDuration = 8 * 3600
+        #expect(evaluator.clockBreak(for: schedule, at: makeDate(day: 11, hour: 23))?.end == makeDate(day: 12, hour: 7))
+    }
+
+    /// 9:00-17:00: a second break starts inside the hours at 16:59 and not at 17:00.
+    @Test func clockBreak_needsHoursWithRoomForOneBreakOnly() {
+        let monday = makeDate(day: 11, hour: 10)
+        #expect(evaluator.clockBreak(for: makeSchedule(), at: monday) == nil)
+        #expect(evaluator.clockBreak(for: makeSchedule(breakInterval: 3600, breakDuration: 6 * 3600 - 60), at: monday) == nil)
+        #expect(evaluator.clockBreak(for: makeSchedule(breakInterval: 3600, breakDuration: 6 * 3600), at: monday)
+            == DateInterval(start: monday, end: makeDate(day: 11, hour: 16)))
+        #expect(evaluator.clockBreak(for: makeSchedule(breakInterval: 8 * 3600), at: monday) == nil)
+    }
+
+    @Test func clockBreak_isNilForARepeatingRhythm() {
+        var schedule = bedtime
+        schedule.intervalCycle = [IntervalStep(duration: 900)]
+        #expect(evaluator.clockBreak(for: schedule, at: makeDate(day: 11, hour: 23)) == nil)
+        schedule = bedtime
+        schedule.repetitionRule = RepetitionRule(shortBreakCount: 1, shortBreakDuration: 300, longBreakDuration: 900)
+        #expect(evaluator.clockBreak(for: schedule, at: makeDate(day: 11, hour: 23)) == nil)
+    }
+
     @Test func nextBreakTime_noActiveSchedule() {
         let schedule = makeSchedule(days: .custom([]))
         let result = evaluator.nextBreakTime(for: schedule, after: Date(), cycleIndex: 0)

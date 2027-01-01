@@ -47,6 +47,27 @@ public struct ScheduleEvaluator: SchedulingEngine, Sendable {
         return nil
     }
 
+    public func clockBreak(for schedule: Schedule, at date: Date) -> DateInterval? {
+        // Longer breaks and varied intervals describe a repeating rhythm, not a single break.
+        guard schedule.repetitionRule == nil, schedule.intervalCycle?.isEmpty ?? true,
+              isWithinActiveWindow(schedule, at: date) else { return nil }
+        let calendar = Calendar.current
+        let minutes = calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        for window in schedule.windows where window.contains(hour: minutes / 60, minute: minutes % 60) {
+            let opens = window.startHour * 60 + window.startMinute
+            let closes = window.endHour * 60 + window.endMinute
+            let hours = TimeInterval((closes - opens + 1440) % 1440 * 60)
+            let duration = BreakSafety.breakDuration(schedule.breakDuration)
+            guard schedule.breakInterval < hours, 2 * schedule.breakInterval + duration >= hours,
+                  // After midnight the window still belongs to the day it opened.
+                  let day = calendar.date(byAdding: .day, value: minutes < opens ? -1 : 0, to: date),
+                  let start = calendar.date(bySettingHour: window.startHour, minute: window.startMinute, second: 0, of: day)
+            else { continue }
+            return DateInterval(start: start.addingTimeInterval(schedule.breakInterval), duration: duration)
+        }
+        return nil
+    }
+
     private func interval(for schedule: Schedule, cycleIndex: Int) -> TimeInterval {
         guard let cycle = schedule.intervalCycle, !cycle.isEmpty else { return schedule.breakInterval }
         return cycle[cycleIndex % cycle.count].duration
