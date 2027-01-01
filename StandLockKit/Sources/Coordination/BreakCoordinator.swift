@@ -55,6 +55,8 @@ public final class BreakCoordinator {
                 || (schedule.isEnabled && scheduler.isWithinActiveWindow(schedule, at: clock.now())))
         }
     }
+    /// Whose break is on screen, owed or counting down.
+    public var nextScheduleID: UUID? { currentSchedule?.id ?? postponedSchedule?.id ?? pendingBreakScheduleID }
     private var currentExercise: Exercise?
     private var completionTimer: Task<Void, Never>?
     private var pauseTimer: Task<Void, Never>?

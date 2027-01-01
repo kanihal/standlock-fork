@@ -140,6 +140,23 @@ struct ClockBreakTests {
         #expect(slot(coordinator) == date(23, 25))
     }
 
+    /// The menu names the schedule being counted down to, not the first one in the list.
+    @Test func nextScheduleIsTheOneWhoseBreakIsDue() async {
+        var day = makeSchedule(breakInterval: 3300, breakDuration: 300)
+        day.windows = [TimeWindow(startHour: 4, startMinute: 0, endHour: 22, endMinute: 45)]
+        go(to: 21, 0)
+        let coordinator = make()
+        defer { coordinator.stop() }
+        coordinator.start(with: [day, schedule], preferences: AppPreferences())
+        #expect(coordinator.nextScheduleID == day.id)
+        go(to: 21, 55)
+        #expect(await waitUntil { locker.isShowing })
+        #expect(coordinator.nextScheduleID == day.id)
+        go(to: 22, 0)
+        #expect(await waitUntil { !locker.isShowing })
+        #expect(coordinator.nextScheduleID == schedule.id)
+    }
+
     /// With no room left for another interval, the exit ends the break for the night.
     @Test func emergencyExitNearTheEndIsNotUndoneByALock() async {
         go(to: 22, 45)

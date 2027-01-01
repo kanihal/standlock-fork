@@ -35,6 +35,7 @@ final class AppCoordinator: ObservableObject {
     @Published private(set) var canSkipNextBreak = false
     @Published private(set) var canPauseScheduling = true
     @Published private(set) var pendingSkipSlotID: UUID?
+    @Published private var nextScheduleID: UUID?
     @Published private(set) var isSystemSuspended = false
     @Published var pausedUntil: Date?
     @Published private(set) var schedules: [Schedule] = []
@@ -58,6 +59,10 @@ final class AppCoordinator: ObservableObject {
     private var startupRecovery = StartupRecoveryAssessment.preserveProgress
     private var checkpointingStarted = false
     private var terminationReason: SystemTerminationReason?
+    /// The schedule the menu bar panel names: the one whose break is next, not the first in the list.
+    var nextSchedule: Schedule? {
+        schedules.first { $0.id == nextScheduleID && $0.isEnabled } ?? schedules.first(where: \.isEnabled)
+    }
     var hasUnfinishedBreak: Bool { coordinator?.hasUnfinishedBreak == true }
 
     private var coordinator: BreakCoordinator?
@@ -528,6 +533,7 @@ final class AppCoordinator: ObservableObject {
         canSkipNextBreak = coordinator?.canSkipNextBreak ?? false
         canPauseScheduling = coordinator?.canPauseScheduling ?? true
         pendingSkipSlotID = coordinator?.pendingSlotID
+        nextScheduleID = coordinator?.nextScheduleID
     }
 
     // MARK: - Event Handling
